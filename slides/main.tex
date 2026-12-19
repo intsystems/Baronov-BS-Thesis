@@ -1,0 +1,460 @@
+% !TeX program = xelatex
+% Build from slides/ with xelatex main.tex (two passes).
+\documentclass[aspectratio=169,usepdftitle=false]{beamer}
+\usefonttheme[onlymath]{serif}
+\usecolortheme{beaver}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{footline}[page number]
+\setbeamertemplate{page number in head/foot}[appendixframenumber]
+\setbeamersize{text margin left=0.5cm,text margin right=0.5cm}
+\setbeamerfont{title}{size=\LARGE}
+\setbeamerfont{author}{size=\normalsize}
+\setbeamerfont{institute}{size=\normalsize}
+\setbeamerfont{date}{size=\normalsize}
+
+\usepackage{fontspec}
+\setsansfont{Arial}
+\usepackage[english,russian]{babel}
+\usepackage{amsmath,amssymb,booktabs}
+\usepackage{tikz}
+\usetikzlibrary{babel}
+
+\newcommand{\topic}[1]{\par\noindent{\large\structure{#1}}\par\nobreak\smallskip}
+\definecolor{maincurve}{HTML}{971E22}
+\definecolor{othercurve}{HTML}{22547B}
+\newcommand{\highlight}[1]{\textcolor{maincurve}{\mathbf{#1}}}
+
+
+
+\title{Восстановление деревьев формул \\
+в задаче символьной регрессии}
+\subtitle{}
+
+% \title{Порождение интерпретируемых суперпозиций\\в задачах математического моделирования}
+% \subtitle{Восстановление деревьев формул}
+\author{Баронов Михаил Александрович\\
+Научный руководитель~--- д.ф.-м.н. В.\,В.~Стрижов}
+\institute{Кафедра интеллектуальных систем ФПМИ МФТИ}
+\date{Москва --- 2026}
+\hypersetup{
+  pdftitle={Восстановление деревьев формул в символьной регрессии},
+  pdfauthor={Баронов Михаил Александрович},
+  pdfsubject={Защита научно-исследовательской работы}
+}
+
+\begin{document}
+
+\newcommand{\noiselegend}{%
+  \centering{\small
+  \textcolor{othercurve}{\rule[.25ex]{7mm}{1pt} Равномерный шум}\qquad
+  \textcolor{maincurve}{- - - Логит-нормальный шум}}\par}
+
+\begin{frame}
+  \thispagestyle{empty}
+  \maketitle
+\end{frame}
+
+\section{Постановка задачи}
+
+\begin{frame}{Представление формулы деревом}
+  Задача символьной регрессии заключается в поиске формулы, описывающей экспериментальные данные. Формула определяется параметрами и структурой. Структура представляется ориентированным деревом суперпозиций, где ребра означают подстановку в качестве аргумента.
+  %котором листья соответствуют исходным переменным, корень --- результату формулы, а остальные вершины операциям.
+  %Структуру задаёт дерево, где ребро означает подстановку аргумента.
+
+  \medskip
+  \begin{columns}[c,onlytextwidth]
+    \begin{column}{.43\textwidth}
+      \centering
+      \[
+        f(x,y,z)=xy+z
+      \]
+      \begin{tikzpicture}[
+        node style/.style={inner sep=2pt},
+        edge style/.style={thick,black!68}]
+        \node[node style] (root) at (0,0) {$*$};
+        \node[node style] (sum) at (0,-.8) {$+$};
+        \node[node style] (prod) at (-.7,-1.6) {$\times$};
+        \node[node style] (z) at (.7,-1.6) {$z$};
+        \node[node style] (x) at (-1.25,-2.4) {$x$};
+        \node[node style] (y) at (-.15,-2.4) {$y$};
+        \foreach \a/\b in {root/sum,sum/prod,sum/z,prod/x,prod/y}
+          \draw[edge style] (\a)--(\b);
+      \end{tikzpicture}
+    \end{column}
+    \begin{column}{.54\textwidth}
+      \centering
+      Матрица смежности $M$
+      \[
+      \renewcommand{\arraystretch}{1.2}
+      \begin{array}{c|ccccc}
+        & + & \times & x & y & z\\
+        \hline
+        *      & \highlight{1} & 0 & 0 & 0 & 0\\
+        +      & 0 & \highlight{1} & 0 & 0 & \highlight{1}\\
+        \times & 0 & 0 & \highlight{1} & \highlight{1} & 0
+      \end{array}
+      \]
+      \raggedright
+      Строки~--- корень и операции.\\
+      Столбцы~--- операции и переменные.
+    \end{column}
+  \end{columns}
+
+  \bigskip
+  \textbf{Задача работы}~--- восстановить дерево по оценкам вероятностей рёбер.
+\end{frame}
+
+\begin{frame}{Округление матрицы с ограничениями на дерево}
+  Пусть $\mathcal T$~--- множество бинарных матриц корневых деревьев
+  с заданными арностями и типами аргументов. Для ребра $e$ задана оценка $p_e$.
+  \[
+    \widehat M\in\arg\min_{A\in\mathcal T}\sum_e c(p_e)\,A_e .
+  \]
+  \centering
+  \renewcommand{\arraystretch}{1.35}
+  \begin{tabular}{ll}
+    \toprule
+    Стоимость $c(p)$ & Основание для выбора\\
+    \midrule
+    $1-2p$ & Минимум ожидаемого числа ошибок по рёбрам\\
+    $\log[(1-p)/p]$ & Максимум вероятности в модели независимых рёбер\\
+    $1-p$ & Штраф за включение ребра с низкой оценкой\\
+    \bottomrule
+  \end{tabular}
+  \par\bigskip\raggedright
+  При фиксированном числе рёбер $1-p$ и $1-2p$ дают один и тот же
+  оптимум. При переменном размере дерева оптимумы могут различаться.
+\end{frame}
+
+\begin{frame}{Вывод весов для двух критериев}
+  \topic{Ожидаемое расстояние Хэмминга}
+  Если $p_e=\Pr(M_e=1\mid D)$ для данных $D$, то
+  \[
+    \mathbb E[d_H(A,M)\mid D]=
+    \sum_e\bigl[(1-A_e)p_e+A_e(1-p_e)\bigr]
+    =\sum_e p_e+\sum_e(1-2p_e)A_e .
+  \]
+  Этот вывод верен и для зависимых рёбер.
+  \bigskip
+
+  \topic{Максимум апостериорной вероятности дерева}
+  Пусть наблюдения $s_e$ условно независимы с плотностями
+  $f_b(s_e)$ при $M_e=b$. При равномерном априорном распределении на $\mathcal T$
+  \[
+    c(s_e)=\log\frac{f_0(s_e)}{f_1(s_e)} .
+  \]
+  Для гауссовых оценок с центрами $0$ и $1$ и дисперсией $\sigma^2$
+  получаем $c(s)=(1-2s)/(2\sigma^2)$.
+\end{frame}
+
+\section{Методы}
+
+\begin{frame}{Жадное восстановление дерева}
+  \begin{columns}[c,onlytextwidth]
+    \begin{column}{.55\textwidth}
+      \topic{Жадный выбор}
+      DFS и BFS заполняют аргументы текущего узла при обходе в глубину
+      или в ширину.
+      \medskip
+
+      Алгоритм Прима сравнивает допустимые рёбра всех открытых узлов
+      и выбирает ребро с наибольшей оценкой.
+    \end{column}
+    \begin{column}{.43\textwidth}
+      \centering
+      \begin{tikzpicture}[font=\small]
+        \node (s) at (0,0) {$+$};
+        \node (m) at (-1.4,-1) {$\times$};
+        \node (x) at (-2,-2.35) {$x$};
+        \node (y) at (-.6,-2.35) {$y$};
+        \node (z) at (1.45,-2.35) {$z$};
+        \draw[thick] (s)--(m);
+        \draw[dashed] (m)--node[left] {$0{,}71$}(x);
+        \draw[dashed] (m)--node[right] {$0{,}62$}(y);
+        \draw[maincurve,very thick] (s)--node[right] {$0{,}85$}(z);
+      \end{tikzpicture}
+      \par{\small Следующий шаг Прима~--- $+\to z$.}
+    \end{column}
+  \end{columns}
+  \bigskip
+  \topic{Ограничения на выбор ребра}
+  У родительской операции должен оставаться свободный аргумент нужного типа.
+  Каждую операцию из словаря можно использовать один раз,
+  одну и ту же переменную можно подставить в разные операции.
+\end{frame}
+
+\begin{frame}{Предобработка графа операций методом PCST}
+  Ищем дерево Штейнера с призами на графе корня и операций.
+  Вес неориентированного ребра равен $q_{ij}=(P_{ij}+P_{ji})/2$.
+  \[
+    \min_{T\ni *}
+    \left[
+    \underbrace{\sum_{\{i,j\}\in E(T)}(1-q_{ij}+\varepsilon)}_{\text{стоимость рёбер}}
+    +\underbrace{\sum_{v\notin V(T)}\pi_v}_{\text{штраф за пропуск вершин}}
+    \right],
+    \qquad \pi_v=0{,}5,\quad \varepsilon=10^{-4}.
+  \]
+  \topic{PCST + Прим}
+  Приближённо решаем задачу PCST и усиливаем выбранные связи
+  \[
+    P_{ij}\gets(1+P_{ij})/2,\qquad P_{ji}\gets(1+P_{ji})/2 .
+  \]
+  Прим строит дерево формулы с учётом арностей и типов аргументов.
+\end{frame}
+
+\section{Вычислительный эксперимент}
+
+\begin{frame}{Схема вычислительного эксперимента}
+  \centering
+  \[
+    \underbrace{M}_{\text{эталон}}
+    \xrightarrow{\ \text{шум}\ }
+    \underbrace{P}_{\text{оценки рёбер}}
+    \xrightarrow{\ \text{выбор дерева}\ }
+    \widehat M
+    \xrightarrow{\ \text{подбор параметров}\ }
+    \widehat f .
+  \]
+  \raggedright
+  \topic{Два словаря}
+  Точный словарь содержит операции эталонной формулы.
+  В расширенный добавляем лишние операции, в том числе копии исходных.
+  \medskip
+
+  \topic{Два критерия успеха}
+  \begin{itemize}
+    \item Структура. Для каждого уравнения системы $\widehat M=M$.
+    \item Аппроксимация. После подгонки по данным без шума для каждого
+      уравнения $\mathrm{NRMSE}<10^{-3}$. Для постоянной цели
+      используем абсолютную $\mathrm{RMSE}<10^{-3}$.
+  \end{itemize}
+  \medskip
+  {\small Подбор параметров методом Левенберга--Марквардта для всех параметров
+  или с отдельной оценкой линейных параметров методом наименьших квадратов.}
+\end{frame}
+
+\begin{frame}{Две модели шума в оценках рёбер}
+  \begin{columns}[c,onlytextwidth]
+    \begin{column}{.55\textwidth}
+      \topic{Равномерная ошибка}
+      $S=M+\alpha U$, \quad $U\sim\mathcal U[-1,1]$.
+
+      \smallskip
+      Растягиваем диапазон всей матрицы $S$ до $[0,1]$.
+      \medskip
+
+      \topic{Логит-нормальная модель}
+      $S=M+\alpha Z/\sqrt 3$, \quad $Z\sim\mathcal N(0,1)$.
+      \[
+        \log\frac{P}{1-P}=(2S-1)\log 9 .
+      \]
+      Если модель выдаёт логиты, ошибку естественно добавить до сигмоиды.
+      Тогда $P\in(0,1)$ без общей нормировки.
+    \end{column}
+    \begin{column}{.43\textwidth}
+      \centering
+      \includegraphics[width=\linewidth]{figures/scores.pdf}
+      \par{\small Плотности $S$ при $\alpha=0{,}5$.}
+    \end{column}
+  \end{columns}
+  \bigskip
+  В обеих схемах $\operatorname{Var}(S\mid M)=\alpha^2/3$.
+  При $\alpha=0$ алгоритм получает $M$.
+\end{frame}
+
+\begin{frame}{Вероятность инверсии пары рёбер}
+  Сравним независимые оценки $S_0$ и $S_1$ отсутствующего и истинного рёбер.
+  При $\alpha>0$ оба преобразования сохраняют порядок оценок.
+  \[
+    \Pr(S_0>S_1)=
+    \begin{cases}
+      \tfrac12\bigl(\max\{0,1-1/(2\alpha)\}\bigr)^2
+        & \text{равномерный шум},\\[4pt]
+      \Phi(-\sqrt{3/2}/\alpha) & \text{шум в логитах}.
+    \end{cases}
+  \]
+  \centering
+  \begin{tabular}{lrrr}
+    \toprule
+    Схема & $\alpha=0{,}5$ & $\alpha=0{,}6$ & $\alpha=0{,}7$\\
+    \midrule
+    Равномерная & $0\,\%$ & $1{,}39\,\%$ & $4{,}08\,\%$\\
+    Логит-нормальная & $0{,}72\,\%$ & $2{,}06\,\%$ & $4{,}01\,\%$\\
+    \bottomrule
+  \end{tabular}
+  \par\bigskip\raggedright
+  $\Phi$~--- функция распределения стандартной нормальной величины.
+  Вероятность инверсии одной пары характеризует локальный выбор ребра.
+\end{frame}
+
+\begin{frame}{Устойчивость алгоритма Прима на точном словаре}
+  \noiselegend
+  \includegraphics[width=.945\linewidth]{figures/noise-exact.pdf}\par
+  При $\alpha=0{,}6$ средняя точность выше при равномерном шуме
+  ($81\,\%$ против $74{,}7\,\%$). При $\alpha=0{,}9$ выше при шуме в логитах
+  ($37{,}7\,\%$ против $27\,\%$).
+  \par\smallskip
+  {\footnotesize 5 выборок по 10 реализаций на модель. В паре совпадают данные и квантили шума.}
+\end{frame}
+
+\begin{frame}{Устойчивость алгоритма Прима на расширенном словаре}
+  \noiselegend
+  \includegraphics[width=.945\linewidth]{figures/noise-extra.pdf}\par
+  При $\alpha=0{,}6$ средняя доля точных восстановлений снижается
+  с $58{,}3\,\%$ до $46{,}7\,\%$ при переходе к шуму в логитах.
+  При $\alpha=0{,}7$ средние близки ($23{,}7\,\%$ и $24{,}7\,\%$).
+  \par\smallskip
+  {\footnotesize По 50 парных попыток на точку. Успех требует совпадения всех деревьев системы.}
+\end{frame}
+
+\begin{frame}{Система Лоренца. Вклад PCST в восстановление уравнений}
+  \centering
+  {\small Точный словарь\qquad
+  \textcolor{othercurve}{\rule[.25ex]{7mm}{1pt} Прим}\qquad
+  \textcolor{maincurve}{- - - PCST + Прим}}\par
+  \includegraphics[width=.98\linewidth]{figures/lorenz-equations.pdf}\par
+  \begin{columns}[c,onlytextwidth]
+    \begin{column}{.49\textwidth}
+      \small
+      При $\alpha=0{,}7$ выигрыш от PCST максимален
+      для третьего уравнения ($70{,}75\,\%\to81{,}25\,\%$).
+      Для первого оба метода дали $85{,}75\,\%$.
+    \end{column}
+    \begin{column}{.49\textwidth}
+      \centering\small
+      Вся система при $\alpha=0{,}7$, \%\\[2pt]
+      \begin{tabular}{lrr}
+        \toprule
+        Метод & Точный & Расш.\\
+        \midrule
+        Прим & $44{,}50$ & $15{,}25$\\
+        PCST + Прим & $54{,}75$ & $2{,}00$\\
+        \bottomrule
+      \end{tabular}
+    \end{column}
+  \end{columns}
+  \par\smallskip
+  {\footnotesize Равномерный шум. Тонкие линии показывают 20 повторов по 20 попыток, толстые~--- среднее.}
+\end{frame}
+
+\begin{frame}{Ошибка в дереве уравнения индукции}
+  \centering
+  {\small Магнитное поле \hspace{7mm} Эталон \hspace{10mm} Восстановление \hspace{8mm} Дерево формулы\par}
+  \includegraphics[width=.91\linewidth,trim=20bp 8bp 16bp 419bp,clip]{figures/field_recovery.pdf}
+  \par\raggedright
+  \[
+    \partial_t\mathbf B=\nabla\times(\mathbf v\times\mathbf B),
+    \qquad
+    \widehat{\partial_t\mathbf B}=\nabla\times((\nabla\times\mathbf v)\times\mathbf B).
+  \]
+  В восстановленном дереве перед векторным произведением появился
+  дополнительный ротор. На этом снимке $\mathrm{NRMSE}=2{,}088$.
+  \par\smallskip
+  {\footnotesize Изотермическая МГД. Прим, расширенный словарь, равномерный шум, $\alpha=0{,}7$.}
+\end{frame}
+
+\section{Выводы}
+
+\begin{frame}{Выносится на защиту}
+  \begin{enumerate}
+    \item Задача округления сведена к выбору допустимого дерева с весами
+    рёбер. Для минимизации ожидаемого числа ошибок достаточно
+    маргинальных вероятностей рёбер.
+    \medskip
+    \item Сопоставлены семь алгоритмов на шести физических моделях.
+    На расширенном словаре при $\alpha=0{,}6$ переход к шуму в логитах
+    снизил долю точных восстановлений Прима на всех шести моделях.
+    \medskip
+    \item На системе Лоренца при $\alpha=0{,}7$ предобработка PCST
+    улучшила результат Прима на точном словаре и ухудшила на расширенном.
+    \medskip
+    \item Проанализировано влияние одной ошибки в дереве на правую часть
+    уравнения индукции. На рассмотренном снимке МГД дополнительный
+    ротор дал $\mathrm{NRMSE}=2{,}088$.
+  \end{enumerate}
+\end{frame}
+
+\appendix
+\setbeamertemplate{footline}{}
+
+\begin{frame}{Нарушение арности при поэлементном округлении}
+  Одни и те же данные могут допускать несколько формул. Усредним их матрицы
+  с весами, равными апостериорным вероятностям формул.
+  \medskip
+
+  \begin{columns}[c,onlytextwidth]
+    \begin{column}{.43\textwidth}
+      \centering
+      \begin{tabular}{lccc}
+        \toprule
+        Формула & $x+y$ & $x+z$ & $y+z$\\
+        Вероятность & $0{,}4$ & $0{,}35$ & $0{,}25$\\
+        \bottomrule
+      \end{tabular}
+    \end{column}
+    \begin{column}{.53\textwidth}
+      \centering
+      \begin{tikzpicture}[x=1.6cm,y=1.9cm,font=\small]
+        \draw[black!45] (-.5,0)--(2.5,0);
+        \foreach \i/\var/\p/\val in {0/x/.75/{0{,}75},1/y/.65/{0{,}65},2/z/.6/{0{,}60}}{
+          \fill[othercurve!80] (\i-.25,0) rectangle (\i+.25,\p);
+          \node[above] at (\i,\p) {$\val$};
+          \node[below] at (\i,0) {$\var$};
+        }
+        \draw[maincurve,thick,dashed] (-.5,.5)--(2.5,.5) node[right] {$0{,}5$};
+      \end{tikzpicture}
+    \end{column}
+  \end{columns}
+  \medskip
+
+  У каждого аргумента вероятность включения выше $0{,}5$.
+  Поэлементное округление даёт три аргумента у бинарной суммы.
+  \medskip
+
+  \topic{Допустимое округление}
+  У суммы ровно два аргумента. Минимум ожидаемого числа ошибок
+  по рёбрам в этом примере достигается на $x+y$.
+\end{frame}
+
+\begin{frame}{Неоднозначность восстановления уравнений Максвелла}
+  \centering
+  {\small Магнитное поле \hspace{7mm} Эталон \hspace{10mm} Восстановление \hspace{8mm} Дерево формулы\par}
+  \includegraphics[width=.91\linewidth,trim=20bp 203bp 16bp 226bp,clip]{figures/field_recovery.pdf}
+  \par\raggedright
+  Для $\partial_t\mathbf E=\nabla\times\mathbf B$ алгоритм восстановил исходное дерево.
+  Для условий Гаусса оба поля дают одну и ту же цель
+  $\nabla\cdot\mathbf E=\nabla\cdot\mathbf B=0$.
+  \medskip
+
+  При $\alpha=0{,}7$ на расширенном словаре Прим восстановил всю систему
+  в \textbf{31 из 100} попыток. В \textbf{50 из 100} ошибка оказалась ниже порога.
+  \par\smallskip
+  {\footnotesize Равномерный шум. На рисунке показан срез синтетического поля и $z$-компонента производной.}
+\end{frame}
+
+\begin{frame}{Пилотное сравнение с точной оптимизацией}
+  \topic{Целочисленное линейное программирование (ILP)}
+  Максимизирует правдоподобие по допустимым деревьям.
+  \medskip
+
+  Доля точных восстановлений при $\alpha=0{,}75$,
+  среднее по шести моделям с равными весами.
+  \[
+    \begin{array}{lrr}
+      \toprule
+      \text{Метод} & \text{Точный словарь} & \text{Расширенный словарь}\\
+      \midrule
+      \text{ILP} & 66{,}7\,\% & 4{,}2\,\%\\
+      \text{Лучшая из семи эвристик} & 41{,}7\,\% & 12{,}5\,\%\\
+      \bottomrule
+    \end{array}
+  \]
+  По медианному времени восстановления одного уравнения
+  ILP уступил всем семи эвристикам на обоих словарях.
+  \medskip
+
+  {\footnotesize Две выборки для пяти моделей, одна для МГД.
+  Для каждой выборки использованы две реализации шума.}
+\end{frame}
+
+\end{document}
